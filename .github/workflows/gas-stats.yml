@@ -1,0 +1,47 @@
+name: Gas stats
+
+# 定时重新生成 gas 用量统计，发布到 stats 分支。
+# 只读 Monad 主网的公共 RPC，不需要任何密钥。
+
+on:
+  schedule:
+    - cron: "17 */3 * * *" # 每 3 小时一次；SDK 认为 6 小时内的统计是新鲜的
+  workflow_dispatch:
+    inputs:
+      blocks:
+        description: 扫描多少个区块
+        default: "3000"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gas-stats
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Analyze mainnet
+        run: node sdk/scripts/analyze.mjs --network mainnet --blocks "${{ inputs.blocks || '3000' }}" --groups 15 --per-group 120
+      - name: Publish to the stats branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          out="$RUNNER_TEMP/stats-branch"
+          mkdir -p "$out/sdk/stats" "$out/sdk/data"
+          cp sdk/stats/*.json "$out/sdk/stats/"
+          cp sdk/data/report-*.md sdk/data/stats-*.json "$out/sdk/data/"
+          cd "$out"
+          git init -q -b stats
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Gas stats $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" stats
