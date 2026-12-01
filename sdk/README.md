@@ -30,11 +30,11 @@ pnpm build
 
 ```ts
 import { createPublicClient, http } from "viem";
-import { suggestGasLimit } from "backdraft-gas";
+import { suggestGasLimit, statsUrl } from "backdraft-gas";
 import { loadStats } from "backdraft-gas/node";
 
 const client = createPublicClient({ transport: http("https://rpc.monad.xyz") });
-const stats = await loadStats(143);
+const stats = await loadStats(143, statsUrl(143)); // 先取定时任务发布的最新统计，取不到用随包附带的
 
 const s = await suggestGasLimit(client, { account, to, data }, { stats });
 // s.gasLimit  建议上限
@@ -99,7 +99,7 @@ node scripts/analyze.mjs --blocks 3000 --groups 15 --per-group 120
 ## 已知的局限
 
 - **不是实测用量。** Monad 的回执、trace 和模拟调用里，顶层的 gas 用量都等于上限，公共 RPC 拿不到真实用量。这里用“在前一个区块的状态上重新估算”来近似。核对时发现有的交易上限比重估值低 7%–12%，链上却成功了，原因还没有查清。所以报告里的失败率和未用比例是近似值。
-- **统计是一次快照。** 随包附带的 `stats/143.json` 只覆盖主网约 15 分钟、调用最多的 15 个函数。6 小时后它就过期，SDK 会退回固定 7.5%。要长期有效，需要定时重新生成并放到一个固定地址（`fetchStats(url)` 可以读）。这一步还没有做。
+- **统计的覆盖面小。** 仓库里的定时任务每 3 小时用公共 RPC 重新生成一次统计，发布在 `stats` 分支，`loadStats(143, statsUrl(143))` 读到的就是它。每次只覆盖主网约 15 分钟、调用最多的 15 个函数；查不到的函数退回固定 7.5%。取不到远端文件时会用随包附带的那份，它超过 6 小时就算过期，同样退回固定 7.5%。
 - **对套利机器人这类合约没用。** 它们需要的 gas 在相邻区块之间能差十倍，基于估算的方法失败率很高。
 - **整体上没有胜过固定 7.5%。** 在我们的一次主网数据里（去掉占比最大的机器人合约后）：固定 7.5% 的失败率 4.0%、未用 10.4%；动态余量的失败率 2.4%、未用 18.2%。动态余量的好处集中在用量稳定的函数上：未用比例不到 1%，失败率为 0。完整数据见 `data/report-mainnet.md`。
 - **链上登记合约只在测试网。** 而且只记录经过它的调用。
