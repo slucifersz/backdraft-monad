@@ -1,0 +1,32 @@
+{
+  "name": "backdraft-gas",
+  "version": "0.1.0",
+  "description": "Monad 上按函数历史用量建议 gas 上限的工具",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/slucifersz/backdraft-monad.git", "directory": "sdk" },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./node": { "types": "./dist/node.d.ts", "default": "./dist/node.js" },
+    "./stats/*.json": "./stats/*.json"
+  },
+  "bin": { "backdraft-gas": "./dist/cli.js" },
+  "files": ["dist", "stats", "contracts", "scripts"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "cli": "node src/cli.ts",
+    "analyze": "node scripts/analyze.mjs"
+  },
+  "peerDependencies": { "viem": "^2.0.0" },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^5.7.0",
+    "viem": "^2.58.2"
+  },
+  "engines": { "node": ">=22.18" },
+  "packageManager": "pnpm@11.13.0"
+}
