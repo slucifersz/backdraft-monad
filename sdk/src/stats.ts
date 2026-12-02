@@ -32,6 +32,8 @@ export type GasStats = {
   lookbackBlocks: number[];
   /** 键是 `${合约地址小写}:${函数选择器}` */
   groups: Record<string, GroupStats>;
+  /** 合并进来的各次运行（窗口内）。groups 是它们合并后的结果 */
+  runs?: { createdAt: string; fromBlock: number; toBlock: number; windowSeconds: number; groups: Record<string, GroupStats> }[];
 };
 
 export function groupKey(to: Address, data: Hex | undefined): string {
@@ -80,14 +82,17 @@ export function statsUrl(chainId: number, repo = "slucifersz/backdraft-monad", r
   return `https://raw.githubusercontent.com/${repo}/${ref}/sdk/stats/${chainId}.json`;
 }
 
-/** 从一个地址取统计文件。取不到或格式不对返回 null，不抛错。 */
-export async function fetchStats(url: string, timeoutMs = 5000): Promise<GasStats | null> {
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return null;
-    const json = (await res.json()) as GasStats;
-    return json && json.version === 1 && typeof json.groups === "object" ? json : null;
-  } catch {
-    return null;
+/** 从一个地址取统计文件。取不到或格式不对返回 null，不抛错。网络不稳时会再试一次。 */
+export async function fetchStats(url: string, timeoutMs = 6000, attempts = 2): Promise<GasStats | null> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+      if (!res.ok) return null; // 地址不对或文件不存在，重试没有意义
+      const json = (await res.json()) as GasStats;
+      return json && json.version === 1 && typeof json.groups === "object" ? json : null;
+    } catch {
+      // 超时或连接失败，再试一次
+    }
   }
+  return null;
 }

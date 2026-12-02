@@ -1,11 +1,11 @@
 name: Gas stats
 
-# 定时重新生成 gas 用量统计，发布到 stats 分支。
+# 定时重新生成 gas 用量统计，和最近 6 小时内的各次结果合并，发布到 stats 分支。
 # 只读 Monad 主网的公共 RPC，不需要任何密钥。
 
 on:
   schedule:
-    - cron: "17 */3 * * *" # 每 3 小时一次；SDK 认为 6 小时内的统计是新鲜的
+    - cron: "17 * * * *" # 每小时一次；每次的结果和前 6 小时内的各次合并
   workflow_dispatch:
     inputs:
       blocks:
@@ -29,7 +29,10 @@ jobs:
         with:
           node-version: 22
       - name: Analyze mainnet
-        run: node sdk/scripts/analyze.mjs --network mainnet --blocks "${{ inputs.blocks || '3000' }}" --groups 15 --per-group 120
+        run: |
+          node sdk/scripts/analyze.mjs --network mainnet \
+            --blocks "${{ inputs.blocks || '3000' }}" --groups 15 --per-group 120 \
+            --merge "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/stats/sdk/stats/143.json"
       - name: Publish to the stats branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

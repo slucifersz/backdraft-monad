@@ -2,10 +2,14 @@
 // 命令行：
 //   backdraft-gas suggest --to 0x… --data 0x… --from 0x… [--network mainnet|testnet]
 //   backdraft-gas stats [--network mainnet|testnet]
+//   backdraft-gas inspect --contract 0x… | --sender 0x…   给一个合约或发送者做体检
+//   backdraft-gas analyze                                  重新生成全网统计
 // 只读链上数据，不发交易，不需要私钥。
 
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createPublicClient, defineChain, fallback, http, type Address, type Hex } from "viem";
-import { loadStats } from "./node.ts";
+import { loadStatsWithSource, readStatsFile } from "./node.ts";
 import { statsAgeSeconds } from "./stats.ts";
 import { suggestGasLimit } from "./suggest.ts";
 
@@ -34,9 +38,14 @@ const age = (s: number) => (s < 3600 ? `${Math.round(s / 60)} 分钟` : s < 1728
 
 const USAGE = `用法：
   backdraft-gas suggest --to <合约地址> --data <调用数据> [--from <发送者>] [--value <wei>]
-                        [--network mainnet|testnet] [--rpc <地址>] [--stats-url <地址>]
-                        [--registry] [--by-length] [--lookback <区块数>] [--json]
-  backdraft-gas stats   [--network mainnet|testnet] [--stats-url <地址>]`;
+                        [--network mainnet|testnet] [--rpc <地址>] [--json]
+                        [--stats-file <路径>] [--stats-url <地址>] [--offline]
+                        [--registry] [--by-length] [--lookback <区块数>]
+  backdraft-gas stats   [--network mainnet|testnet] [--stats-file <路径>] [--stats-url <地址>] [--offline]
+  backdraft-gas inspect --contract <合约地址> | --sender <发送者地址> [--blocks 3000] [--network …] [--json]
+  backdraft-gas analyze [--blocks 3000] [--groups 15] [--per-group 120] [--network …]
+
+统计文件默认取仓库定时任务发布的最新一份，取不到用随包附带的；--offline 不联网。`;
 
 const SOURCE_TEXT = {
   transfer: "普通转账，不加余量",
@@ -54,13 +63,24 @@ async function main() {
     console.log(USAGE);
     process.exit(command && net ? 0 : 1);
   }
-  const stats = await loadStats(net.id, flags["stats-url"]);
+  // inspect 和 analyze 是独立的脚本（要扫描几千个区块，跑几分钟），这里原样转交参数
+  if (command === "inspect" || command === "analyze") {
+    const script = fileURLToPath(new URL(`../scripts/${command}.mjs`, import.meta.url));
+    const r = spawnSync(process.execPath, [script, ...process.argv.slice(3)], { stdio: "inherit" });
+    process.exit(r.status ?? 1);
+  }
+
+  const loaded = flags["stats-file"]
+    ? { stats: readStatsFile(flags["stats-file"]), source: "file" as const }
+    : await loadStatsWithSource(net.id, flags.offline === "true" ? false : flags["stats-url"]);
+  const stats = loaded.stats;
+  const statsFrom = { remote: "线上最新", bundled: flags.offline === "true" ? "随包附带" : "随包附带（线上的没取到）", file: "指定的文件", none: "无" }[loaded.source];
 
   if (command === "stats") {
     if (!stats) return void console.log(`没有 ${net.name} 的统计文件。先运行 scripts/analyze.mjs 生成。`);
     const lookback = String(Math.max(...stats.lookbackBlocks));
-    console.log(`${net.name} · 区块 ${stats.fromBlock}–${stats.toBlock}（约 ${Math.round(stats.windowSeconds / 60)} 分钟），${age(statsAgeSeconds(stats))}前生成`);
-    console.log(`余量按“估算比执行早 ${lookback} 个区块”计算\n`);
+    console.log(`${net.name} · 区块 ${stats.fromBlock}–${stats.toBlock}，${stats.runs?.length ?? 1} 次运行合并，覆盖约 ${Math.round(stats.windowSeconds / 60)} 分钟，最近一次 ${age(statsAgeSeconds(stats))}前`);
+    console.log(`统计来源：${statsFrom}。余量按“估算比执行早 ${lookback} 个区块”计算\n`);
     console.log("合约".padEnd(44) + "函数".padEnd(12) + "笔数".padStart(8) + "  估算中位数".padStart(12) + "  建议余量");
     for (const [key, g] of Object.entries(stats.groups).sort((a, b) => b[1].calls - a[1].calls)) {
       const [to, selector] = key.split(":");
@@ -102,6 +122,7 @@ async function main() {
       console.log(`链上登记      建议 ${fmt(s.registry.gasLimit)}，实测最大 ${fmt(s.registry.maxUsed)}，${s.registry.samples} 次，${s.registry.exact ? "完全相同的调用" : "同一函数的其他输入"}`);
     }
     console.log(`对比：固定 7.5% 的上限是 ${fmt(s.fixedGasLimit)}`);
+    if (stats) console.log(`统计来源：${statsFrom}`);
     return;
   }
 
